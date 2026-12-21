@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>4:6 Portrait Cropper &amp; &lt;2 MB Compressor</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 16px;
+      max-width: 480px;
+      width: 100%;
+      padding: 28px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.35);
+    }
+    h1 { font-size: 1.35rem; margin: 0 0 6px; }
+    .sub { font-size: 0.9rem; color: #94a3b8; margin: 0 0 20px; }
+    .dropzone {
+      border: 2px dashed #475569;
+      border-radius: 12px;
+      padding: 28px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+      background: #0f172a;
+    }
+    .dropzone:hover, .dropzone.drag {
+      border-color: #38bdf8;
+      background: #162235;
+    }
+    .dropzone input { display: none; }
+    .dropzone strong { color: #38bdf8; }
+    .result {
+      margin-top: 20px;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+    .preview {
+      width: 220px;
+      aspect-ratio: 4 / 6;
+      object-fit: cover;
+      border-radius: 10px;
+      border: 1px solid #334155;
+      background: #0f172a;
+    }
+    .meta {
+      width: 100%;
+      background: #0f172a;
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 0.85rem;
+      color: #cbd5e1;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .badge {
+      color: #4ade80;
+      font-weight: 600;
+    }
+    .btn {
+      width: 100%;
+      background: #38bdf8;
+      color: #0f172a;
+      font-weight: 600;
+      font-size: 0.95rem;
+      border: none;
+      border-radius: 10px;
+      padding: 12px 16px;
+      cursor: pointer;
+      text-decoration: none;
+      text-align: center;
+      display: inline-block;
+    }
+    .btn:hover { background: #7dd3fc; }
+    .error {
+      color: #f87171;
+      font-size: 0.85rem;
+      margin-top: 12px;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>4:6 Portrait Photo Cropper</h1>
+    <p class="sub">Upload any photo to auto-crop to a 4:6 portrait aspect ratio, compress under 2 MB, and download.</p>
+
+    <label class="dropzone" id="dropzone">
+      <input type="file" id="fileInput" accept="image/*" />
+      <div>Drop a photo here or <strong>click to upload</strong></div>
+      <div style="font-size: 0.8rem; color: #64748b; margin-top: 6px;">JPG, PNG, WebP supported — processed 100% in your browser</div>
+    </label>
+
+    <div class="error" id="errorBox"></div>
+
+    <div class="result" id="resultBox">
+      <img id="previewImg" class="preview" alt="4:6 cropped preview" />
+      <div class="meta">
+        <span id="dimText"></span>
+        <span id="sizeText" class="badge"></span>
+      </div>
+      <a id="downloadBtn" class="btn" download="photo-4x6.jpg">Download 4:6 Portrait Photo</a>
+    </div>
+  </div>
+
+  <script>
+    const MAX_BYTES = 2 * 1024 * 1024; // 2 MB
+    const TARGET_RATIO = 4 / 6; // portrait 4:6 (width / height)
+
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+    const resultBox = document.getElementById("resultBox");
+    const previewImg = document.getElementById("previewImg");
+    const dimText = document.getElementById("dimText");
+    const sizeText = document.getElementById("sizeText");
+    const downloadBtn = document.getElementById("downloadBtn");
+    const errorBox = document.getElementById("errorBox");
+
+    let currentUrl = null;
+
+    dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("drag"); });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("drag"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("drag");
+      if (e.dataTransfer.files[0]) processFile(e.dataTransfer.files[0]);
+    });
+    fileInput.addEventListener("change", () => {
+      if (fileInput.files[0]) processFile(fileInput.files[0]);
+    });
+
+    function showError(msg) {
+      errorBox.textContent = msg;
+      errorBox.style.display = "block";
+      resultBox.style.display = "none";
+    }
+
+    function formatSize(bytes) {
+      return bytes >= 1024 * 1024
+        ? (bytes / (1024 * 1024)).toFixed(2) + " MB"
+        : Math.round(bytes / 1024) + " KB";
+    }
+
+    function canvasToBlob(canvas, quality) {
+      return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+    }
+
+    async function processFile(file) {
+      errorBox.style.display = "none";
+      if (!file.type.startsWith("image/")) {
+        return showError("Please upload a valid image file (JPG, PNG, or WebP).");
+      }
+
+      const img = new Image();
+      const readerUrl = URL.createObjectURL(file);
+      img.onload = async () => {
+        URL.revokeObjectURL(readerUrl);
+
+        // 1. Auto center-crop to exact 4:6 portrait aspect ratio
+        const srcW = img.naturalWidth;
+        const srcH = img.naturalHeight;
+        const srcRatio = srcW / srcH;
+
+        let cropW, cropH, cropX, cropY;
+        if (srcRatio > TARGET_RATIO) {
+          // Image is wider than 4:6 -> crop left & right
+          cropH = srcH;
+          cropW = Math.round(srcH * TARGET_RATIO);
+          cropX = Math.round((srcW - cropW) / 2);
+          cropY = 0;
+        } else {
+          // Image is taller than 4:6 -> crop top & bottom
+          cropW = srcW;
+          cropH = Math.round(srcW / TARGET_RATIO);
+          cropX = 0;
+          cropY = Math.round((srcH - cropH) / 2);
+        }
+
+        // Cap max output dimensions to 1600x2400 (exact 4:6)
+        let outW = Math.min(cropW, 1600);
+        let outH = Math.round(outW / TARGET_RATIO);
+
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d");
+
+        let blob = null;
+        let quality = 0.92;
+
+        // 2. Iteratively compress strictly under 2 MB
+        while (true) {
+          canvas.width = outW;
+          canvas.height = outH;
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
+          ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, outW, outH);
+
+          blob = await canvasToBlob(canvas, quality);
+          if (blob.size < MAX_BYTES) break;
+
+          if (quality > 0.45) {
+            quality = +(quality - 0.1).toFixed(2);
+          } else {
+            outW = Math.round(outW * 0.8);
+            outH = Math.round(outW / TARGET_RATIO);
+            quality = 0.85;
+            if (outW < 400) break;
+          }
+        }
+
+        if (currentUrl) URL.revokeObjectURL(currentUrl);
+        currentUrl = URL.createObjectURL(blob);
+
+        const baseName = file.name.replace(/\.[^.]+$/, "");
+        previewImg.src = currentUrl;
+        downloadBtn.href = currentUrl;
+        downloadBtn.download = `${baseName}-4x6.jpg`;
+        dimText.textContent = `${outW} × ${outH} px (4:6)`;
+        sizeText.textContent = `${formatSize(blob.size)} (< 2 MB ✓)`;
+        resultBox.style.display = "flex";
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(readerUrl);
+        showError("Could not read that image. Please try another file.");
+      };
+      img.src = readerUrl;
+    }
+  </script>
+</body>
+</html>
