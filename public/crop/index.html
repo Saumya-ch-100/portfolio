@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>4:6 Portrait Studio — Auto-Crop &amp; &lt;2 MB Compressor</title>
+  <style>
+    :root {
+      --bg: #09090b;
+      --surface: rgba(24, 24, 27, 0.85);
+      --border: rgba(255, 255, 255, 0.1);
+      --border-hover: rgba(255, 255, 255, 0.22);
+      --text: #fafafa;
+      --muted: #a1a1aa;
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.22);
+      --ok: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(circle at 20% 0%, rgba(56, 189, 248, 0.12), transparent 45%),
+        radial-gradient(circle at 80% 100%, rgba(168, 85, 247, 0.1), transparent 45%),
+        linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+    }
+    .shell {
+      width: 100%;
+      max-width: 540px;
+      background: var(--surface);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    }
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+    .privacy {
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+    h1 {
+      font-size: 1.45rem;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      margin: 0 0 6px;
+    }
+    .sub {
+      font-size: 0.88rem;
+      color: var(--muted);
+      line-height: 1.5;
+      margin: 0 0 20px;
+    }
+    .dropzone {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border: 1.5px dashed var(--border-hover);
+      border-radius: 14px;
+      padding: 36px 20px;
+      text-align: center;
+      cursor: pointer;
+      background: rgba(9, 9, 11, 0.55);
+      transition: border-color 0.2s, background 0.2s, transform 0.15s;
+    }
+    .dropzone:hover, .dropzone.drag {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.06);
+    }
+    .dropzone input { display: none; }
+    .drop-title { font-size: 0.95rem; font-weight: 500; }
+    .drop-title span { color: var(--accent); }
+    .drop-hint { font-size: 0.78rem; color: #71717a; }
+
+    .workspace {
+      display: none;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .stage-wrap {
+      display: flex;
+      justify-content: center;
+      background: rgba(9, 9, 11, 0.7);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    .stage {
+      position: relative;
+      width: 240px;
+      aspect-ratio: 4 / 6;
+      border-radius: 10px;
+      overflow: hidden;
+      cursor: grab;
+      touch-action: none;
+      border: 1.5px solid rgba(56, 189, 248, 0.55);
+      box-shadow: 0 0 0 1px rgba(0,0,0,0.6), 0 12px 32px rgba(0,0,0,0.5);
+      background: #000;
+    }
+    .stage:active { cursor: grabbing; }
+    .stage canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .grid-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background-image:
+        linear-gradient(to right, rgba(255,255,255,0.16) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255,255,255,0.16) 1px, transparent 1px);
+      background-size: 33.333% 33.333%;
+      opacity: 0.55;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: rgba(9, 9, 11, 0.55);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .controls input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .stat {
+      background: rgba(9, 9, 11, 0.55);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      text-align: center;
+    }
+    .stat-label { font-size: 0.7rem; color: #71717a; text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-val { font-size: 0.88rem; font-weight: 600; margin-top: 3px; }
+    .stat-val.ok { color: var(--ok); }
+    .actions {
+      display: flex;
+      gap: 10px;
+    }
+    .btn {
+      flex: 1;
+      border: none;
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+    .btn:active { transform: scale(0.99); }
+    .btn-primary {
+      background: var(--text);
+      color: #09090b;
+    }
+    .btn-primary:hover { opacity: 0.9; }
+    .btn-secondary {
+      flex: 0 0 auto;
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border-hover);
+    }
+    .btn-secondary:hover { color: var(--text); border-color: var(--text); }
+    .error {
+      display: none;
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(248, 113, 113, 0.12);
+      border: 1px solid rgba(248, 113, 113, 0.3);
+      color: #fca5a5;
+      font-size: 0.83rem;
+    }
+    footer {
+      margin-top: 16px;
+      font-size: 0.76rem;
+      color: #52525b;
+    }
+    footer a { color: #71717a; text-decoration: none; }
+    footer a:hover { color: var(--text); }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <div class="top-bar">
+      <span class="pill">4:6 Portrait · &lt; 2 MB</span>
+      <span class="privacy">100% Client-Side</span>
+    </div>
+    <h1>Portrait Crop &amp; Compress</h1>
+    <p class="sub">Upload or paste any photo. Auto-crops to a 4:6 portrait frame, lets you pan/zoom, and binary-search compresses strictly under 2 MB.</p>
+
+    <label class="dropzone" id="dropzone">
+      <input type="file" id="fileInput" accept="image/*" />
+      <div class="drop-title">Drop a photo, <span>browse</span>, or press <span>Cmd/Ctrl+V</span></div>
+      <div class="drop-hint">JPG, PNG, WebP · Zero server uploads</div>
+    </label>
+
+    <div class="error" id="errorBox"></div>
+
+    <section class="workspace" id="workspace">
+      <div class="stage-wrap">
+        <div class="stage" id="stage" title="Drag to reposition">
+          <canvas id="previewCanvas"></canvas>
+          <div class="grid-overlay"></div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <span>Zoom</span>
+        <input type="range" id="zoomSlider" min="1" max="2.5" step="0.02" value="1" />
+        <span id="zoomLabel">1.00×</span>
+      </div>
+
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-label">Original</div>
+          <div class="stat-val" id="origSize">—</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Output</div>
+          <div class="stat-val ok" id="outSize">—</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Dimensions</div>
+          <div class="stat-val" id="outDims">—</div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="btn btn-secondary" id="resetBtn" type="button">New Photo</button>
+        <button class="btn btn-primary" id="downloadBtn" type="button">Download 4:6 JPG</button>
+      </div>
+    </section>
+  </main>
+
+  <footer>Built by <a href="/">Saumya Chinchkhede</a></footer>
+
+  <script>
+    const MAX_BYTES = 2 * 1024 * 1024;
+    const TARGET_RATIO = 4 / 6;
+
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+    const workspace = document.getElementById("workspace");
+    const stage = document.getElementById("stage");
+    const previewCanvas = document.getElementById("previewCanvas");
+    const pCtx = previewCanvas.getContext("2d");
+    const zoomSlider = document.getElementById("zoomSlider");
+    const zoomLabel = document.getElementById("zoomLabel");
+    const origSizeEl = document.getElementById("origSize");
+    const outSizeEl = document.getElementById("outSize");
+    const outDimsEl = document.getElementById("outDims");
+    const downloadBtn = document.getElementById("downloadBtn");
+    const resetBtn = document.getElementById("resetBtn");
+    const errorBox = document.getElementById("errorBox");
+
+    let img = null;
+    let fileName = "photo";
+    let zoom = 1;
+    let panX = 0; // normalized -1..1
+    let panY = 0; // normalized -1..1
+    let dragging = false;
+    let dragStart = { x: 0, y: 0, panX: 0, panY: 0 };
+    let latestBlob = null;
+    let encodeTimer = null;
+
+    function fmt(bytes) {
+      return bytes >= 1024 * 1024
+        ? (bytes / (1024 * 1024)).toFixed(2) + " MB"
+        : Math.max(1, Math.round(bytes / 1024)) + " KB";
+    }
+
+    function showError(msg) {
+      errorBox.textContent = msg;
+      errorBox.style.display = "block";
+    }
+
+    function getCropRect() {
+      const srcW = img.naturalWidth;
+      const srcH = img.naturalHeight;
+      const srcRatio = srcW / srcH;
+
+      let baseW, baseH;
+      if (srcRatio > TARGET_RATIO) {
+        baseH = srcH;
+        baseW = srcH * TARGET_RATIO;
+      } else {
+        baseW = srcW;
+        baseH = srcW / TARGET_RATIO;
+      }
+
+      const cropW = baseW / zoom;
+      const cropH = baseH / zoom;
+      const maxOffsetX = Math.max(0, (srcW - cropW) / 2);
+      const maxOffsetY = Math.max(0, (srcH - cropH) / 2);
+
+      const cx = srcW / 2 - panX * maxOffsetX;
+      const cy = srcH / 2 - panY * maxOffsetY;
+
+      return {
+        sx: Math.max(0, Math.min(srcW - cropW, cx - cropW / 2)),
+        sy: Math.max(0, Math.min(srcH - cropH, cy - cropH / 2)),
+        sw: cropW,
+        sh: cropH
+      };
+    }
+
+    function renderPreview() {
+      if (!img) return;
+      const { sx, sy, sw, sh } = getCropRect();
+      previewCanvas.width = 480;
+      previewCanvas.height = 720;
+      pCtx.imageSmoothingEnabled = true;
+      pCtx.imageSmoothingQuality = "high";
+      pCtx.clearRect(0, 0, 480, 720);
+      pCtx.drawImage(img, sx, sy, sw, sh, 0, 0, 480, 720);
+    }
+
+    function toBlobAsync(canvas, quality) {
+      return new Promise((res) => canvas.toBlob(res, "image/jpeg", quality));
+    }
+
+    async function encodeOutput() {
+      if (!img) return;
+      const { sx, sy, sw, sh } = getCropRect();
+      let outW = Math.min(Math.round(sw), 1600);
+      let outH = Math.round(outW / TARGET_RATIO);
+
+      const off = document.createElement("canvas");
+      const ctx = off.getContext("2d");
+
+      let bestBlob = null;
+
+      // Binary search on JPEG quality for maximum sharpness under 2 MB
+      for (let attempt = 0; attempt < 4; attempt++) {
+        off.width = outW;
+        off.height = outH;
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
+
+        const highBlob = await toBlobAsync(off, 0.94);
+        if (highBlob.size < MAX_BYTES) {
+          bestBlob = highBlob;
+          break;
+        }
+
+        let lo = 0.45, hi = 0.93;
+        for (let i = 0; i < 6; i++) {
+          const mid = (lo + hi) / 2;
+          const b = await toBlobAsync(off, mid);
+          if (b.size < MAX_BYTES) {
+            bestBlob = b;
+            lo = mid;
+          } else {
+            hi = mid;
+          }
+        }
+        if (bestBlob) break;
+        outW = Math.round(outW * 0.8);
+        outH = Math.round(outW / TARGET_RATIO);
+      }
+
+      latestBlob = bestBlob;
+      outDimsEl.textContent = `${outW}×${outH}`;
+      outSizeEl.textContent = `${fmt(bestBlob.size)} ✓`;
+    }
+
+    function scheduleEncode() {
+      clearTimeout(encodeTimer);
+      encodeTimer = setTimeout(encodeOutput, 120);
+    }
+
+    function loadFile(file) {
+      errorBox.style.display = "none";
+      if (!file || !file.type.startsWith("image/")) {
+        return showError("Please upload a valid image (JPG, PNG, or WebP).");
+      }
+      fileName = file.name.replace(/\.[^.]+$/, "") || "photo";
+      origSizeEl.textContent = fmt(file.size);
+
+      const url = URL.createObjectURL(file);
+      const nextImg = new Image();
+      nextImg.onload = () => {
+        URL.revokeObjectURL(url);
+        img = nextImg;
+        zoom = 1;
+        panX = 0;
+        panY = 0;
+        zoomSlider.value = "1";
+        zoomLabel.textContent = "1.00×";
+        dropzone.style.display = "none";
+        workspace.style.display = "flex";
+        renderPreview();
+        encodeOutput();
+      };
+      nextImg.onerror = () => {
+        URL.revokeObjectURL(url);
+        showError("Could not decode that image. Try another file.");
+      };
+      nextImg.src = url;
+    }
+
+    dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("drag"); });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("drag"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("drag");
+      if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+    });
+    fileInput.addEventListener("change", () => { if (fileInput.files[0]) loadFile(fileInput.files[0]); });
+
+    window.addEventListener("paste", (e) => {
+      const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
+      if (item) loadFile(item.getAsFile());
+    });
+
+    zoomSlider.addEventListener("input", () => {
+      zoom = parseFloat(zoomSlider.value);
+      zoomLabel.textContent = zoom.toFixed(2) + "×";
+      renderPreview();
+      scheduleEncode();
+    });
+
+    stage.addEventListener("pointerdown", (e) => {
+      dragging = true;
+      stage.setPointerCapture(e.pointerId);
+      dragStart = { x: e.clientX, y: e.clientY, panX, panY };
+    });
+    stage.addEventListener("pointermove", (e) => {
+      if (!dragging || !img) return;
+      const dx = (e.clientX - dragStart.x) / 120;
+      const dy = (e.clientY - dragStart.y) / 180;
+      panX = Math.max(-1, Math.min(1, dragStart.panX + dx));
+      panY = Math.max(-1, Math.min(1, dragStart.panY + dy));
+      renderPreview();
+      scheduleEncode();
+    });
+    stage.addEventListener("pointerup", () => { dragging = false; });
+
+    resetBtn.addEventListener("click", () => {
+      img = null;
+      latestBlob = null;
+      fileInput.value = "";
+      workspace.style.display = "none";
+      dropzone.style.display = "flex";
+    });
+
+    downloadBtn.addEventListener("click", async () => {
+      if (!latestBlob) await encodeOutput();
+      if (!latestBlob) return;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(latestBlob);
+      a.download = `${fileName}-4x6.jpg`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    });
+  </script>
+</body>
+</html>
